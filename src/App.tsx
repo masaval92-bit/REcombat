@@ -20,6 +20,7 @@ import { LssConnectionPanel } from "./LssConnectionPanel"
 import { LssPauseNotice } from "./LssPauseNotice"
 import { LssInventoryPicker } from "./LssInventoryPicker"
 import { isLssParticipant, sheetId } from "./lssParticipants"
+import { BestiaryModal } from "./bestiary/BestiaryModal"
 
 const manifestUrl = new URL("manifest.json", document.baseURI).href
 
@@ -644,6 +645,7 @@ function Combat() {
   const [rolling, setRolling] = useState<string[]>([])
   useEffect(() => setMarks([]), [snapshot.sceneKey])
   const [editingToken, setEditingToken] = useState<string>()
+  const [bestiaryOpen, setBestiaryOpen] = useState(false)
   useEffect(() => store.start(), [])
   const perform = (task: Promise<unknown>) => {
     setError("")
@@ -830,6 +832,12 @@ function Combat() {
           </section>
         ) : (
           <>
+            <section className="bestiary-control" aria-label="Бестиарий">
+              <button type="button" onClick={() => setBestiaryOpen(true)}>
+                📖 Бестиарий
+              </button>
+            </section>
+
             <section className="condition-control" aria-label="Управление состояниями">
               <button type="button" onClick={() => perform(openConditionWindow())}>
                 Состояния участников ↗
@@ -1048,6 +1056,7 @@ function Combat() {
         )}
         <Source />
       </div>
+      {bestiaryOpen && <BestiaryModal onClose={() => setBestiaryOpen(false)} />}
     </main>
   )
 }

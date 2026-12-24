@@ -1,0 +1,149 @@
+{
+    "version": "5e-2024",
+    "attribution": "Includes material from the System Reference Document 5.2, © Wizards of the Coast LLC, licensed under CC-BY-4.0.",
+    "monsters": [
+      {
+        "id": "goblin-2024",
+        "name": "Goblin",
+        "nameRu": "Гоблин",
+        "size": "Small",
+        "sizeRu": "Маленький",
+        "type": "humanoid (goblinoid)",
+        "typeRu": "гуманоид (гоблиноид)",
+        "alignment": "neutral evil",
+        "alignmentRu": "нейтрально-злой",
+        "ac": 15,
+        "hp": 10,
+        "hpFormula": "3d6",
+        "speed": "30 ft.",
+        "speedRu": "30 футов",
+        "abilities": { "str": 8, "dex": 14, "con": 10, "int": 10, "wis": 8, "cha": 8 },
+        "skills": "Stealth +6",
+        "senses": "darkvision 60 ft.",
+        "sensesRu": "тёмное зрение 60 футов",
+        "languages": "Common, Goblin",
+        "languagesRu": "Общий, Гоблинский",
+        "cr": "1/4",
+        "crNumeric": 0.25,
+        "traits": [
+          {
+            "name": "Nimble Escape",
+            "nameRu": "Ловкий побег",
+            "description": "The goblin takes the Disengage or Hide action as a Bonus Action on each of its turns.",
+            "descriptionRu": "Гоблин бонусным действием совершает Отход или Засаду в каждый свой ход."
+          }
+        ],
+        "actions": [
+          {
+            "name": "Scimitar",
+            "nameRu": "Скимитар",
+            "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) slashing damage.",
+            "descriptionRu": "Рукопашная атака оружием: +4 к попаданию, досягаемость 5 фт., одна цель. Попадание: 5 (1к6 + 2) рубящего урона."
+          },
+          {
+            "name": "Shortbow",
+            "nameRu": "Короткий лук",
+            "description": "Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target. Hit: 5 (1d6 + 2) piercing damage.",
+            "descriptionRu": "Дальнобойная атака оружием: +4 к попаданию, дистанция 80/320 фт., одна цель. Попадание: 5 (1к6 + 2) колющего урона."
+          }
+        ],
+        "bonusActions": [],
+        "reactions": [],
+        "legendaryActions": [],
+        "source": "SRD 5.2 (CC-BY-4.0)"
+      },
+      {
+        "id": "skeleton-2024",
+        "name": "Skeleton",
+        "nameRu": "Скелет",
+        "size": "Medium",
+        "sizeRu": "Средний",
+        "type": "undead",
+        "typeRu": "нежить",
+        "alignment": "lawful evil",
+        "alignmentRu": "законно-злой",
+        "ac": 13,
+        "hp": 13,
+        "hpFormula": "2d8+4",
+        "speed": "30 ft.",
+        "speedRu": "30 футов",
+        "abilities": { "str": 10, "dex": 14, "con": 15, "int": 6, "wis": 8, "cha": 5 },
+        "damageVulnerabilities": "bludgeoning",
+        "damageImmunities": "poison",
+        "conditionImmunities": "exhaustion, poisoned",
+        "senses": "darkvision 60 ft.",
+        "sensesRu": "тёмное зрение 60 футов",
+        "languages": "understands all languages it knew in life but can't speak",
+        "languagesRu": "понимает все языки, которые знал при жизни, но не может говорить",
+        "cr": "1/4",
+        "crNumeric": 0.25,
+        "traits": [],
+        "actions": [
+          {
+            "name": "Shortsword",
+            "nameRu": "Короткий меч",
+            "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) piercing damage.",
+            "descriptionRu": "Рукопашная атака оружием: +4 к попаданию, досягаемость 5 фт., одна цель. Попадание: 5 (1к6 + 2) колющего урона."
+          },
+          {
+            "name": "Shortbow",
+            "nameRu": "Короткий лук",
+            "description": "Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target. Hit: 5 (1d6 + 2) piercing damage.",
+            "descriptionRu": "Дальнобойная атака оружием: +4 к попаданию, дистанция 80/320 фт., одна цель. Попадание: 5 (1к6 + 2) колющего урона."
+          }
+        ],
+        "bonusActions": [],
+        "reactions": [],
+        "legendaryActions": [],
+        "source": "SRD 5.2 (CC-BY-4.0)"
+      },
+      {
+        "id": "wolf-2024",
+        "name": "Wolf",
+        "nameRu": "Волк",
+        "size": "Medium",
+        "sizeRu": "Средний",
+        "type": "beast",
+        "typeRu": "зверь",
+        "alignment": "unaligned",
+        "alignmentRu": "без мировоззрения",
+        "ac": 13,
+        "hp": 11,
+        "hpFormula": "2d8+2",
+        "speed": "40 ft.",
+        "speedRu": "40 футов",
+        "abilities": { "str": 12, "dex": 15, "con": 12, "int": 3, "wis": 12, "cha": 6 },
+        "skills": "Perception +3, Stealth +4",
+        "senses": "passive Perception 13",
+        "sensesRu": "пассивное Восприятие 13",
+        "cr": "1/4",
+        "crNumeric": 0.25,
+        "traits": [
+          {
+            "name": "Keen Hearing and Smell",
+            "nameRu": "Острый слух и нюх",
+            "description": "The wolf has Advantage on Wisdom (Perception) checks that rely on hearing or smell.",
+            "descriptionRu": "Волк совершает с преимуществом проверки Мудрости (Восприятие), полагающиеся на слух или нюх."
+          },
+          {
+            "name": "Pack Tactics",
+            "nameRu": "Тактика стаи",
+            "description": "The wolf has Advantage on an attack roll against a creature if at least one of the wolf's allies is within 5 feet of the creature and the ally isn't Incapacitated.",
+            "descriptionRu": "Волк совершает бросок атаки с преимуществом по существу, если хотя бы один союзник волка находится в пределах 5 футов от существа и не выведен из строя."
+          }
+        ],
+        "actions": [
+          {
+            "name": "Bite",
+            "nameRu": "Укус",
+            "description": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 7 (2d4 + 2) piercing damage. If the target is a creature, it must succeed on a DC 11 Strength saving throw or have the Prone condition.",
+            "descriptionRu": "Рукопашная атака оружием: +4 к попаданию, досягаемость 5 фт., одна цель. Попадание: 7 (2к4 + 2) колющего урона. Если цель — существо, она должна преуспеть в спасброске Силы СЛ 11, иначе получает состояние «Лежит»."
+          }
+        ],
+        "bonusActions": [],
+        "reactions": [],
+        "legendaryActions": [],
+        "source": "SRD 5.2 (CC-BY-4.0)"
+      }
+    ]
+  }
