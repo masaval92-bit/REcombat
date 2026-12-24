@@ -1,6 +1,6 @@
 import type { Item } from "@owlbear-rodeo/sdk"
 import { normalizeLssLink } from "./lss"
-import { normalizeCondition } from "./conditions"
+import { AUTO_UNCONSCIOUS_ID, normalizeCondition } from "./conditions"
 import {
   PREFIX,
   type Combatant,
@@ -21,6 +21,20 @@ const finite = (value: unknown, min: number, max = 1_000_000): value is number =
 export function normalizeTokenPatch(value: unknown): TokenProfilePatch | null {
   if (!record(value)) return null
   const result: TokenProfilePatch = {}
+  if (own(value, "assignedOwnerId")) {
+    if (
+      value.assignedOwnerId !== null &&
+      (typeof value.assignedOwnerId !== "string" ||
+        !value.assignedOwnerId ||
+        value.assignedOwnerId.length > 250)
+    )
+      return null
+    result.assignedOwnerId = value.assignedOwnerId
+  }
+  if (own(value, "statsHidden")) {
+    if (typeof value.statsHidden !== "boolean") return null
+    result.statsHidden = value.statsHidden
+  }
   if (own(value, "name")) {
     if (
       typeof value.name !== "string" ||
@@ -118,13 +132,16 @@ export function normalizeTokenProfile(value: unknown): TokenProfile | null {
     : null
 }
 
+export function storedTokenProfile(item: Item) {
+  const stored = item.metadata?.[TOKEN_DATA_KEY]
+  return record(stored) && stored.schema === 1 ? normalizeTokenProfile(stored) : null
+}
+
 export function readTokenProfile(
   item: Item,
   faction: TokenProfile["faction"] = "npc",
 ): TokenProfile {
-  const stored = item.metadata?.[TOKEN_DATA_KEY]
-  const profile =
-    record(stored) && stored.schema === 1 ? normalizeTokenProfile(stored) : null
+  const profile = storedTokenProfile(item)
   const base: TokenProfile = profile ?? {
     name: (item.name || "Без имени").slice(0, 200),
     hp: 10,
@@ -145,6 +162,12 @@ export function readTokenProfile(
 export function tokenProfileFromCombatant(combatant: Combatant): TokenProfile {
   const { name, hp, maxHp, ac, bonus, initiative, faction, rollMode, lss } = combatant
   return {
+    ...(combatant.statsHidden !== undefined
+      ? { statsHidden: combatant.statsHidden }
+      : {}),
+    ...(combatant.assignedOwnerId !== undefined
+      ? { assignedOwnerId: combatant.assignedOwnerId }
+      : {}),
     name,
     hp,
     maxHp,
@@ -172,5 +195,8 @@ export function tokenMetadata(profile: TokenProfile): TokenProfile & { schema: 1
 
 /** A separate key lets older installed versions mirror HP/AC without removing effects. */
 export function tokenConditionMetadata(profile: TokenProfile) {
-  return { schema: 1, effects: (profile.conditions ?? []).map(effect => ({ ...effect })) }
+  return {
+    schema: 1,
+    effects: (profile.conditions ?? []).filter(e => e.id !== AUTO_UNCONSCIOUS_ID),
+  }
 }

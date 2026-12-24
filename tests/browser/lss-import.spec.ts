@@ -25,8 +25,10 @@ const read = (page: Page): Promise<Snapshot> =>
   page.evaluate(async () => (await import("/src/store.ts")).store.getSnapshot())
 const participant = async (page: Page, id: string) =>
   (await read(page)).combatants.find(c => c.id === "lss:" + id)
-const send = (page: Page, type: string, data: unknown) =>
-  page.evaluate(
+const send = async (page: Page, type: string, data: unknown) => {
+  // Loading the background module starts the connection asynchronously.
+  await page.waitForFunction(() => "__sendLssEvent" in window)
+  await page.evaluate(
     ({ type, data }) => {
       const source = window as Window & {
         __sendLssEvent: (type: string, data: unknown) => void
@@ -35,6 +37,7 @@ const send = (page: Page, type: string, data: unknown) =>
     },
     { type, data },
   )
+}
 const open = async (page: Page, id: string) => {
   await page.evaluate(async id => {
     const win = window as Window & {
@@ -105,7 +108,7 @@ test("import a room, sync before placement and bind by ID through the token moda
     }
     return route.fulfill({ status: 404, headers })
   })
-  const scene = new SharedScene()
+  const scene = new SharedScene("shared")
   scene.items = [token, { ...token, id: "spare", name: "Страж" }]
   const gm = await scene.page(context, "Мастер", "GM")
   const player = await scene.page(context, "Игрок")
@@ -206,7 +209,7 @@ test("import a room, sync before placement and bind by ID through the token moda
 test("inventory choice is local and only a unique new GM placement is bound", async ({
   context,
 }) => {
-  const scene = new SharedScene()
+  const scene = new SharedScene("shared")
   const gm = await scene.page(context, "Мастер", "GM")
   await startLssMock(gm, "Мастер", snapshot(first, 22))
   await send(gm, "roster", { characters: roster })
@@ -274,7 +277,7 @@ test("inventory choice is local and only a unique new GM placement is bound", as
 test("the GM can bind one sheet from the live roster with the main tracker closed", async ({
   context,
 }) => {
-  const scene = new SharedScene()
+  const scene = new SharedScene("shared")
   scene.items = [token]
   const gm = await scene.page(context, "Мастер", "GM", "/background.html")
   await installModalHost(gm)
@@ -300,7 +303,7 @@ test("the GM can automate a legacy connection and share only the invite with pla
   context,
   browser,
 }) => {
-  const scene = new SharedScene()
+  const scene = new SharedScene("shared")
   const gm = await scene.page(context, "Мастер", "GM")
   const guests = await browser.newContext({ viewport: { width: 350, height: 800 } })
   try {
@@ -407,7 +410,7 @@ test("the GM can automate a legacy connection and share only the invite with pla
 test("a GM's background waits for a ready scene, imports once and ignores local fake rosters", async ({
   context,
 }) => {
-  const scene = new SharedScene()
+  const scene = new SharedScene("shared")
   const gm = await scene.page(context, "Мастер", "GM", "/background.html")
   await expect.poll(async () => (await read(gm)).ready).toBe(true)
   await gm.evaluate(async () => {
@@ -463,7 +466,7 @@ test("leaving LSS pauses a placed sheet without losing its turn, and local play 
     if (!["GET", "OPTIONS"].includes(method)) writes.push(method)
     return route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" } })
   })
-  const scene = new SharedScene()
+  const scene = new SharedScene("shared")
   scene.items = [token]
   const gm = await scene.page(context, "Мастер", "GM")
   const player = await scene.page(context, "Игрок")
@@ -599,7 +602,7 @@ test("a broken stream leaves an unplaced hero intact, an empty roster after relo
   await context.route("https://api.longstoryshort.app/**", route =>
     route.fulfill({ status: 404 }),
   )
-  const scene = new SharedScene()
+  const scene = new SharedScene("shared")
   const gm = await scene.page(context, "Мастер", "GM")
   const player = await scene.page(context, "Игрок")
   await startLssMock(gm, "Мастер", snapshot(first, 22))
@@ -638,7 +641,7 @@ test("a broken stream leaves an unplaced hero intact, an empty roster after relo
 test("select all removes just the confirmed selection, including linked heroes, in one scene operation", async ({
   context,
 }) => {
-  const scene = new SharedScene()
+  const scene = new SharedScene("shared")
   const gm = await scene.page(context, "Мастер", "GM")
   const player = await scene.page(context, "Игрок")
   await gm.setViewportSize({ width: 365, height: 965 })
@@ -704,7 +707,7 @@ test("select all removes just the confirmed selection, including linked heroes, 
 test("concurrent LSS initiative rolls show final totals, ignore duplicate events and keep the sheet bonus separate", async ({
   context,
 }) => {
-  const scene = new SharedScene()
+  const scene = new SharedScene("shared")
   scene.items = [token]
   const gm = await scene.page(context, "Мастер", "GM")
   const player = await scene.page(context, "Игрок")
@@ -829,7 +832,7 @@ test("concurrent LSS initiative rolls show final totals, ignore duplicate events
 test("linked character opens the official LSS sheet in a modal by ID from the card and the token menu", async ({
   context,
 }) => {
-  const scene = new SharedScene()
+  const scene = new SharedScene("shared")
   scene.items = [token]
   const gm = await scene.page(context, "Мастер", "GM")
   await installModalHost(gm)
@@ -958,7 +961,7 @@ test("condition sync between sheet, modal, player markers, timed sources and und
       },
     })
   })
-  const scene = new SharedScene()
+  const scene = new SharedScene("shared")
   scene.items = [structuredClone(token)]
   const gm = await scene.page(context, "Мастер", "GM")
   const player = await scene.page(context, "Игрок")
@@ -1108,4 +1111,192 @@ test("condition sync between sheet, modal, player markers, timed sources and und
     }, token.id),
   ).rejects.toThrow(/только свои/)
   expect(commands).toHaveLength(8)
+})
+
+test("compact players receive their invite and can copy it using an iframe fallback", async ({
+  context,
+}) => {
+  const scene = new SharedScene()
+  const gm = await scene.page(context, "gm", "GM")
+  const player = await scene.page(context, "player")
+  await expect(player.locator(".tracker.compact")).toBeVisible()
+  await startLssMock(gm, "gm", snapshot(first, 22))
+  await send(gm, "roster", { characters: roster.slice(0, 1) })
+  await gm.locator(".lss-connection summary").click()
+  await gm.getByRole("checkbox", { name: /Показывать код игрокам/ }).check()
+  await expect(player.getByText("ABC123", { exact: true })).toBeVisible()
+  await player.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+      configurable: true,
+    })
+    document.execCommand = () => true
+  })
+  await player.getByRole("button", { name: "Копировать код LSS" }).click()
+  await expect(player.locator(".lss-code [role=status]")).toHaveText("Скопировано")
+})
+
+test("compact players bind their assigned sheet and apply LSS health changes to another player's character", async ({
+  context,
+}) => {
+  const statusIds = new Set<string>()
+  const actions = [
+    "health.damage",
+    "health.heal",
+    "initiative.roll",
+    "condition.add",
+    "condition.remove",
+  ]
+  const stateAt = (hp: number, version: number) => {
+    const base = snapshot(first, hp, version)
+    return {
+      ...base,
+      actions,
+      snapshot: {
+        ...base.snapshot,
+        statuses: [...statusIds].map(id => ({ kind: "condition", id, locked: false })),
+      },
+    }
+  }
+  let latest = stateAt(22, 1)
+  const commands: string[] = []
+  const headers = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "authorization,content-type,accept",
+    "access-control-allow-methods": "GET,POST,OPTIONS",
+  }
+  await context.route("https://api.longstoryshort.app/**", async route => {
+    const req = route.request()
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers })
+    if (req.method() === "GET" && req.url().endsWith(first))
+      return route.fulfill({ headers, json: latest })
+    if (req.method() === "POST" && req.url().endsWith(first + "/commands")) {
+      const { requestId, action } = req.postDataJSON()
+      commands.push(action.type)
+      if (action.type === "initiative.roll")
+        return route.fulfill({
+          headers,
+          status: 201,
+          json: {
+            requestId,
+            characterId: first,
+            phase: "rolled",
+            rollId: "player-roll",
+            roll: { record: { total: 18 } },
+          },
+        })
+      if (action.type === "condition.add") statusIds.add(action.condition)
+      if (action.type === "condition.remove") statusIds.delete(action.condition)
+      latest = stateAt(
+        action.type === "health.damage"
+          ? 20
+          : action.type === "health.heal"
+            ? 23
+            : latest.snapshot.hp.current,
+        commands.length + 1,
+      )
+      latest.snapshot.hp.temp = 0
+      return route.fulfill({
+        headers,
+        status: 201,
+        json: {
+          requestId,
+          characterId: first,
+          phase: "saved",
+          serverVersion: latest.serverVersion,
+        },
+      })
+    }
+    return route.fulfill({ status: 404, headers })
+  })
+  const scene = new SharedScene()
+  scene.items = [{ ...token, createdUserId: "player", id: "own-token" }]
+  const gm = await scene.page(context, "gm", "GM")
+  const player = await scene.page(context, "player")
+  const other = await scene.page(context, "other")
+  await startLssMock(gm, "gm", latest)
+  await send(gm, "roster", { characters: roster.slice(0, 1) })
+  await gm.locator(".lss-connection summary").click()
+  await gm.getByRole("button", { name: "Добавить всех в REcombat" }).click()
+  await expect.poll(() => participant(player, first)).toMatchObject({ hp: 22 })
+  await gm.getByLabel("Владелец персонажа").selectOption("player")
+  // The client's scene epoch is local and can differ from the GM's.
+  await player.evaluate(async () => {
+    const mock = (
+      window as unknown as { __obrMock: { setReady: (value: boolean) => void } }
+    ).__obrMock
+    mock.setReady(false)
+    mock.setReady(true)
+  })
+  await expect.poll(async () => (await read(player)).ready).toBe(true)
+  expect((await read(player)).sceneKey).not.toBe((await read(gm)).sceneKey)
+  await scene.page(context, "aaa-inactive-gm", "GM")
+  await player.evaluate(
+    () => ((window as MockWindow).__obrMock.selection = ["own-token"]),
+  )
+  await expect(
+    other.getByRole("button", { name: "Привязать лист к выбранному токену" }),
+  ).toHaveCount(0)
+  await expect(
+    player.getByRole("button", { name: "Привязать лист к выбранному токену" }),
+  ).toBeVisible()
+  await installModalHost(player)
+  await player.evaluate(async () => {
+    await import("/src/background.ts")
+  })
+  const playerPicker = await open(player, "own-token")
+  await expect(playerPicker.getByRole("radio")).toHaveCount(1)
+  await playerPicker.getByRole("radio").check()
+  await playerPicker.getByRole("button", { name: "Привязать токен", exact: true }).click()
+  await expect(player.locator("iframe[data-obr-modal]")).toHaveCount(0)
+  await expect
+    .poll(() => participant(gm, first))
+    .toMatchObject({ tokenId: "own-token", assignedOwnerId: "player" })
+  await other.getByLabel("Количество ХП").fill("6")
+  await other.getByRole("button", { name: "Урон", exact: true }).click()
+  await expect.poll(() => participant(gm, first)).toMatchObject({ hp: 20, tempHp: 0 })
+  await other.getByLabel("Количество ХП").fill("3")
+  await other.getByRole("button", { name: "Лечение", exact: true }).click()
+  await expect.poll(() => participant(player, first)).toMatchObject({ hp: 23 })
+  await player
+    .getByRole("button", { name: "Бросить инициативу Гоблин", exact: true })
+    .click()
+  await expect.poll(() => participant(gm, first)).toMatchObject({ initiative: 18 })
+  await other.evaluate(
+    async id =>
+      (await import("/src/store.ts")).store.addCondition(
+        { id: "lss:" + id },
+        { condition: "poisoned", source: "", duration: null, timing: "round" },
+      ),
+    first,
+  )
+  await expect
+    .poll(
+      async () => (await participant(player, first))?.conditions?.map(e => e.condition),
+    )
+    .toContain("poisoned")
+  const poison = (await participant(player, first))?.conditions?.find(
+    e => e.condition === "poisoned",
+  )
+  await other.evaluate(
+    async ({ id, effect }) =>
+      (await import("/src/store.ts")).store.removeCondition({ id: "lss:" + id }, effect),
+    { id: first, effect: poison!.id },
+  )
+  await expect
+    .poll(
+      async () =>
+        (await participant(player, first))?.conditions?.some(
+          e => e.condition === "poisoned",
+        ) ?? false,
+    )
+    .toBe(false)
+  expect(commands).toEqual([
+    "health.damage",
+    "health.heal",
+    "initiative.roll",
+    "condition.add",
+    "condition.remove",
+  ])
+  expect(scene.errors).toEqual([])
 })

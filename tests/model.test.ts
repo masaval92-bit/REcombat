@@ -30,6 +30,48 @@ const op = (
 ): Operation => ({ ...command, schema: 1, clock, actorId, idempotencyId })
 
 describe("persistent combat operation reducer", () => {
+  it("preserves the GM's hidden token when an LSS participant replaces the local row", () => {
+    const hero = newLssParticipant(
+      { characterId: "65400000000000000000ab01", name: "Лис" },
+      "gm",
+    )
+    const local = { ...fighter("token:t"), tokenId: "t", statsHidden: true }
+    const entries = [
+      op({ kind: "add", combatant: local }, 1, "gm"),
+      op({ kind: "add", combatant: hero }, 2, "gm"),
+      op(
+        {
+          kind: "lssToken",
+          id: hero.id,
+          tokenId: "t",
+          base: tokenProfileFromCombatant(local),
+        },
+        3,
+        "gm",
+      ),
+      op({ kind: "patch", id: hero.id, patch: { hp: 9, maxHp: 12, ac: 17 } }, 4, "gm"),
+    ]
+    const state = reduceOperations(entries)
+    expect(state.combatants).toHaveLength(1)
+    expect(state.combatants[0]).toMatchObject({
+      id: hero.id,
+      tokenId: "t",
+      statsHidden: true,
+      hp: 9,
+      ac: 17,
+    })
+    expect(state.tokenProfiles.t.statsHidden).toBe(true)
+    const after = reduceOperations([
+      ...entries,
+      op({ kind: "patch", id: hero.id, patch: { statsHidden: false } }, 5, "gm"),
+      op(
+        { kind: "lssToken", id: hero.id, tokenId: "t", previousTokenId: "t", base: null },
+        6,
+        "gm",
+      ),
+    ])
+    expect(after.tokenProfiles.t.statsHidden).toBe(false)
+  })
   it("keeps a removed sheet out when a delayed automatic import is replayed, until manual restoration", () => {
     const characterId = "65400000000000000000ab01"
     const hero = newLssParticipant({ characterId, name: "Лис" }, "gm")
@@ -719,7 +761,24 @@ describe("persistent combat operation reducer", () => {
     expect(orderedCombatants(state).map(c => c.id)).toEqual(["c", "a", "b", "z"])
   })
 
-  it("keeps the shared register editable by everyone by default", () => {
+  it("migrates existing shared journals to compact combat without losing the roster", () => {
+    const roster = op({ kind: "add", combatant: fighter() }, 1)
+    const legacy = op({ kind: "settings", patch: { playersCanAdvance: true } }, 2)
+    const shared = op({ kind: "settings", patch: { gmMode: false } }, 3)
+    const other = op({ kind: "settings", patch: { sound: false } }, 4)
+    const original = reduceOperations([roster, legacy])
+    expect(original.settings.gmMode).toBe(true)
+    expect(original.opCount).toBe(2)
+    const restored = reduceOperations([other, shared, roster, legacy])
+    expect(restored.settings).toMatchObject({
+      gmMode: true,
+      sound: false,
+      playersCanAdvance: true,
+    })
+    expect(restored.combatants).toEqual(original.combatants)
+  })
+
+  it("allows players to edit only after the GM selects the shared register", () => {
     const settings = emptyState().settings
     const player: Actor = {
       id: "bob",
@@ -728,6 +787,10 @@ describe("persistent combat operation reducer", () => {
       color: "#000",
       role: "PLAYER",
     }
+    expect(settings.gmMode).toBe(true)
+    expect(canEdit(fighter(), player, settings)).toBe(false)
+    expect(canControl(player, { ...settings, playersCanAdvance: true })).toBe(false)
+    settings.gmMode = false
     expect(canEdit(fighter(), player, settings)).toBe(true)
     expect(canControl(player, settings)).toBe(false)
     settings.playerEdit = "own"

@@ -1,6 +1,7 @@
 import type {
   Actor,
   Combatant,
+  CombatEstimate,
   CombatState,
   ConditionEffect,
   ConditionEvent,
@@ -10,7 +11,12 @@ import type {
   Settings,
   TokenProfile,
 } from "./types"
-import { normalizeCondition, normalizeConditionPatch } from "./conditions"
+import {
+  AUTO_UNCONSCIOUS_ID,
+  normalizeCondition,
+  normalizeConditionPatch,
+  withAutoUnconscious,
+} from "./conditions"
 import { mergeSheetConditions, visibleConditions } from "./lssConditions"
 import { isLssParticipant, newLssParticipant, sheetId } from "./lssParticipants"
 import {
@@ -20,6 +26,7 @@ import {
 } from "./tokenData"
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
+  gmMode: true,
   diceSides: 20,
   reverse: false,
   showHp: true,
@@ -36,6 +43,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 export function emptyState(): CombatState {
   return {
     combatants: [],
+    estimates: {},
     tokenProfiles: {},
     removedTokenIds: [],
     removedLssIds: [],
@@ -54,13 +62,16 @@ export function canEdit(
   return (
     !!actor &&
     (actor.role === "GM" ||
-      settings.playerEdit === "all" ||
-      combatant.ownerId === actor.id)
+      (!settings.gmMode &&
+        (settings.playerEdit === "all" ||
+          (combatant.assignedOwnerId ?? combatant.ownerId) === actor.id)))
   )
 }
 
 export function canControl(actor: Actor | null, settings: Settings): boolean {
-  return !!actor && (actor.role === "GM" || settings.playersCanAdvance)
+  return (
+    !!actor && (actor.role === "GM" || (!settings.gmMode && settings.playersCanAdvance))
+  )
 }
 
 function compareText(a: string, b: string): number {
@@ -197,6 +208,7 @@ function settingsPatch(value: unknown): Partial<Settings> | null {
     result.tokenInitiative = value.tokenInitiative
   }
   for (const key of [
+    "gmMode",
     "reverse",
     "showHp",
     "showAc",
@@ -324,6 +336,18 @@ export function normalizeOperation(value: unknown): Operation | null {
         ? { ...base, kind: "patch", id: value.id, patch }
         : null
     }
+    case "estimate":
+      return text(value.id, 250) &&
+        (value.field === "hp" || value.field === "ac") &&
+        (value.value === null || integer(value.value, 0, 9_999_999))
+        ? {
+            ...base,
+            kind: "estimate",
+            id: value.id,
+            field: value.field,
+            value: value.value,
+          }
+        : null
     case "damage":
       return Array.isArray(value.ids) &&
         value.ids.length &&
@@ -347,18 +371,24 @@ export function normalizeOperation(value: unknown): Operation | null {
     case "conditionAdd": {
       const target = conditionTarget(value.target)
       const effect = normalizeCondition(value.effect)
-      return target && effect ? { ...base, kind: "conditionAdd", target, effect } : null
+      return target && effect && effect.id !== AUTO_UNCONSCIOUS_ID
+        ? { ...base, kind: "conditionAdd", target, effect }
+        : null
     }
     case "conditionRemove": {
       const target = conditionTarget(value.target)
-      return target && text(value.effectId, 200)
+      return target && text(value.effectId, 200) && value.effectId !== AUTO_UNCONSCIOUS_ID
         ? { ...base, kind: "conditionRemove", target, effectId: value.effectId }
         : null
     }
     case "conditionUpdate": {
       const target = conditionTarget(value.target)
       const patch = normalizeConditionPatch(value.patch)
-      return target && text(value.effectId, 200) && patch && Object.keys(patch).length
+      return target &&
+        text(value.effectId, 200) &&
+        value.effectId !== AUTO_UNCONSCIOUS_ID &&
+        patch &&
+        Object.keys(patch).length
         ? { ...base, kind: "conditionUpdate", target, effectId: value.effectId, patch }
         : null
     }
@@ -438,13 +468,15 @@ function visibleTemporaryAc<T extends TokenProfile>(profile: T): T {
   const expiredConditions = profile.conditions?.some(
     effect => effect.remaining !== null && effect.remaining <= 0,
   )
-  return expiredAc || expiredConditions
-    ? {
-        ...profile,
-        ...(expiredAc ? { temporaryAc: null } : {}),
-        ...(expiredConditions ? { conditions: visibleConditions(profile) } : {}),
-      }
-    : profile
+  return withAutoUnconscious(
+    expiredAc || expiredConditions
+      ? {
+          ...profile,
+          ...(expiredAc ? { temporaryAc: null } : {}),
+          ...(expiredConditions ? { conditions: visibleConditions(profile) } : {}),
+        }
+      : profile,
+  )
 }
 
 /** A unique metadata key per operation avoids read/modify/write roster races. */
@@ -456,6 +488,7 @@ export function reduceOperations(values: Iterable<unknown>): CombatState {
   }
   const state = emptyState()
   const roster = new Map<string, Combatant>()
+  const estimates = new Map<string, CombatEstimate>()
   const removed = new Set<string>()
   const removedSheets = new Set<string>()
   const profiles = new Map<string, CombatState["tokenProfiles"][string]>()
@@ -664,13 +697,26 @@ export function reduceOperations(values: Iterable<unknown>): CombatState {
         if (!op.base && op.tokenId !== c.tokenId) break
         if (c.tokenId) {
           const previous = beforeBinding.get(c.tokenId) ?? profiles.get(c.tokenId)
-          if (previous) profiles.set(c.tokenId, { ...previous, lss: null })
+          if (previous)
+            profiles.set(c.tokenId, {
+              ...previous,
+              ...(c.statsHidden !== undefined ? { statsHidden: c.statsHidden } : {}),
+              ...(c.assignedOwnerId !== undefined
+                ? { assignedOwnerId: c.assignedOwnerId }
+                : {}),
+              lss: null,
+            })
           beforeBinding.delete(c.tokenId)
           removed.add(c.tokenId)
           delete c.tokenId
         }
         if (!op.base || !target) break
         beforeBinding.set(op.tokenId, target)
+        // Linking a sheet must not disclose a previously hidden token or character.
+        if (target.statsHidden !== undefined)
+          c.statsHidden = c.statsHidden || target.statsHidden
+        if (target.assignedOwnerId && !c.assignedOwnerId)
+          c.assignedOwnerId = target.assignedOwnerId
         if (
           sheetId(target) === sheetId(c) &&
           (target.lss?.snapshotVersion ?? -1) > (c.lss?.snapshotVersion ?? -1)
@@ -684,6 +730,7 @@ export function reduceOperations(values: Iterable<unknown>): CombatState {
         // Keep the imported row's identity, initiative and effects, including an active turn.
         if (existing && existing !== c) {
           roster.delete(existing.id)
+          estimates.delete(existing.id)
           if (state.turn.combatantId === existing.id) state.turn.combatantId = c.id
           c.ownerId = existing.ownerId
         }
@@ -738,6 +785,15 @@ export function reduceOperations(values: Iterable<unknown>): CombatState {
             delete c.initiativeSource
           remember(c)
         }
+        break
+      }
+      case "estimate": {
+        if (!roster.has(op.id)) break
+        const current = { ...estimates.get(op.id) }
+        if (op.value === null) delete current[op.field]
+        else current[op.field] = op.value
+        if (Object.keys(current).length) estimates.set(op.id, current)
+        else estimates.delete(op.id)
         break
       }
       case "damage": {
@@ -926,6 +982,7 @@ export function reduceOperations(values: Iterable<unknown>): CombatState {
           if (removedSheet) removedSheets.add(removedSheet)
           if (row?.tokenId) removed.add(row.tokenId)
           roster.delete(id)
+          estimates.delete(id)
           if (state.turn.combatantId === id) state.turn.combatantId = null
         }
         break
@@ -1004,6 +1061,9 @@ export function reduceOperations(values: Iterable<unknown>): CombatState {
         break
     }
   }
+  // Historical shared-register settings must not bring back the removed layout.
+  state.settings.gmMode = true
+  state.estimates = Object.fromEntries(estimates)
   state.combatants = [...roster.values()].map(visibleTemporaryAc)
   state.removedTokenIds = [...removed]
   state.removedLssIds = [...removedSheets]

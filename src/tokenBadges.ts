@@ -1,5 +1,6 @@
 import type { BoundingBox, Item, Path, Text } from "@owlbear-rodeo/sdk"
-import type { TemporaryAc } from "./types"
+import type { CombatEstimate, TemporaryAc } from "./types"
+import { isCriticalHp } from "./visibility"
 
 const rect = (x: number, y: number, w: number, h: number): Path["commands"] => [
   [0, x, y],
@@ -45,6 +46,8 @@ export function tokenBadges(
   showAc: boolean,
   active: boolean,
   base: (kind: string, position: Item["position"]) => Item,
+  barOnly = false,
+  estimate?: CombatEstimate,
 ): Item[] {
   const scale = Math.min(2.5, Math.max(0.35, box.width / 150))
   const items: Item[] = []
@@ -85,6 +88,8 @@ export function tokenBadges(
     width: number,
     height: number,
     size: number,
+    fillColor = "#ffffff",
+    strokeColor = "#14202c",
   ) {
     const label: Text = {
       ...base(kind, {
@@ -108,9 +113,9 @@ export function tokenBadges(
           textAlign: "CENTER",
           textAlignVertical: "MIDDLE",
           padding: 0,
-          fillColor: "#ffffff",
+          fillColor,
           fillOpacity: 1,
-          strokeColor: "#14202c",
+          strokeColor,
           strokeOpacity: 1,
           strokeWidth: 1.6,
         },
@@ -119,14 +124,14 @@ export function tokenBadges(
     items.push(label)
   }
   if (showHp || showAc) {
-    const x = box.center.x - 13 * scale,
+    const x = barOnly && !showAc ? box.center.x : box.center.x - 13 * scale,
       y = box.max.y + 9 * scale
     if (showHp) {
       const fraction =
         values.hp !== null && values.maxHp !== null && values.maxHp > 0
           ? Math.max(0, Math.min(1, values.hp / values.maxHp))
           : null
-      const critical = fraction !== null && fraction < 0.1
+      const critical = isCriticalHp(fraction)
       const track = rect(-49, -8, 98, 16)
       if (critical)
         path("critical-glow", x, y, track, "#ff2929", "#ff3232", 8, 1000, 0.28)
@@ -152,7 +157,7 @@ export function tokenBadges(
           1002,
         )
       const temp = values.tempHp ?? 0
-      if (temp > 0 && values.maxHp !== null && values.maxHp > 0) {
+      if (!barOnly && temp > 0 && values.maxHp !== null && values.maxHp > 0) {
         // A separate strip inside the bar stays visible even when base HP is full.
         path(
           "temp-hp-fill",
@@ -174,19 +179,37 @@ export function tokenBadges(
           : temp > 0
             ? " +" + temp
             : "")
-      text("hp-value", health, x, y, 96, 16, Math.min(13, 145 / health.length))
+      if (!barOnly)
+        text("hp-value", health, x, y, 96, 16, Math.min(13, 145 / health.length))
+      else if (estimate?.hp !== undefined) {
+        const guessedHp = "≈" + estimate.hp
+        text(
+          "hp-estimate",
+          guessedHp,
+          x,
+          y,
+          96,
+          16,
+          Math.min(13, 125 / guessedHp.length),
+          "#ffe3a2",
+          "#2d2114",
+        )
+      }
     }
     if (showAc) {
       const sx = showHp ? x + 66 * scale : box.center.x
+      const guessed = barOnly && estimate?.ac !== undefined
       const effect =
-        values.temporaryAc && values.temporaryAc.remaining > 0 ? values.temporaryAc : null
+        !guessed && values.temporaryAc && values.temporaryAc.remaining > 0
+          ? values.temporaryAc
+          : null
       path(
         "shield",
         sx,
         y,
         shield,
-        effect ? "#2375c4" : "#607180",
-        effect ? "#a8dcff" : "#e0e6ea",
+        guessed ? "#94703b" : effect ? "#2375c4" : "#607180",
+        guessed ? "#f7d58a" : effect ? "#a8dcff" : "#e0e6ea",
         1.6,
         1003,
       )
@@ -195,15 +218,28 @@ export function tokenBadges(
         sx,
         y,
         [[0, 0, -11], [1, 11, -8], [1, 10, 2], [2, 9, 8, 0, 13], [5]],
-        effect ? "#134582" : "#354554",
-        effect ? "#134582" : "#354554",
+        guessed ? "#573c20" : effect ? "#134582" : "#354554",
+        guessed ? "#573c20" : effect ? "#134582" : "#354554",
         0,
         1004,
       )
       const ac = effect?.value ?? values.ac
       const armor =
         ac !== null && Number.isInteger(ac) && ac >= 0 && ac <= 40 ? String(ac) : "—"
-      text("shield-value", armor, sx, y - 0.8 * scale, 24, 17, 14)
+      if (guessed) {
+        const label = "≈" + estimate!.ac
+        text(
+          "shield-estimate",
+          label,
+          sx,
+          y - 0.8 * scale,
+          24,
+          17,
+          Math.min(13, 36 / label.length),
+          "#ffe3a2",
+          "#2d2114",
+        )
+      } else text("shield-value", armor, sx, y - 0.8 * scale, 24, 17, 14)
     }
   }
   if (active) {
